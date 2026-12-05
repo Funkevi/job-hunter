@@ -4,6 +4,7 @@ import json
 import logging
 from contextlib import asynccontextmanager
 
+import httpx
 from apscheduler.schedulers.asyncio import AsyncIOScheduler
 from fastapi import FastAPI, File, HTTPException, UploadFile
 from fastapi.responses import FileResponse
@@ -192,6 +193,80 @@ def sources():
             enabled = bool(config.RAPIDAPI_KEY)
         out.append({"name": name, "needs_key": key, "enabled": enabled, "last": last.get(name)})
     return {"sources": out, "companies": companies}
+
+
+# ---------------- API keys (Adzuna / JSearch) ----------------
+def _mask(v: str) -> str:
+    return "" if not v else (v[:3] + "…" + v[-3:] if len(v) > 8 else "•" * len(v))
+
+
+@app.get("/api/keys")
+def get_keys():
+    return {k: _mask(getattr(config, k)) for k in config.EDITABLE_KEYS}
+
+
+async def _test_adzuna(app_id: str, app_key: str) -> tuple[bool, str]:
+    async with httpx.AsyncClient(timeout=20) as c:
+        r = await c.get("https://api.adzuna.com/v1/api/jobs/in/search/1",
+                        params={"app_id": app_id, "app_key": app_key, "results_per_page": 1, "what": "developer"})
+    if r.status_code == 200:
+        return True, f"works — {r.json().get('count', 0):,} Indian developer jobs available"
+    return False, f"Adzuna rejected the keys (HTTP {r.status_code}) — check the App ID and App Key (not saved)"
+
+
+async def _test_jsearch(key: str) -> tuple[bool, str]:
+    async with httpx.AsyncClient(timeout=30) as c:
+        r = await c.get("https://jsearch.p.rapidapi.com/search",
+                        params={"query": "software engineer in India", "num_pages": 1},
+                        headers={"X-RapidAPI-Key": key, "X-RapidAPI-Host": "jsearch.p.rapidapi.com"})
+    if r.status_code == 200:
+        return True, "works"
+    if r.status_code == 403:
+        return False, "key is valid but not subscribed to JSearch — click 'Subscribe' (free Basic plan) on the JSearch page"
+    if r.status_code == 429:
+        return False, "monthly free quota used up"
+    return False, f"RapidAPI rejected the key (HTTP {r.status_code}, not saved)"
+
+
+class KeysIn(BaseModel):
+    ADZUNA_APP_ID: str | None = None
+    ADZUNA_APP_KEY: str | None = None
+    RAPIDAPI_KEY: str | None = None
+
+
+@app.put("/api/keys")
+async def put_keys(k: KeysIn):
+    """Save keys that were filled in (blank fields are left alone), test them, and start a fetch."""
+    updates = {name: v.strip() for name, v in k.model_dump().items() if v is not None and v.strip()}
+    results = {}
+    adz_id = updates.get("ADZUNA_APP_ID", config.ADZUNA_APP_ID)
+    adz_key = updates.get("ADZUNA_APP_KEY", config.ADZUNA_APP_KEY)
+    if ("ADZUNA_APP_ID" in updates or "ADZUNA_APP_KEY" in updates):
+        if adz_id and adz_key:
+            try:
+                results["Adzuna"] = await _test_adzuna(adz_id, adz_key)
+            except Exception as e:
+                results["Adzuna"] = (False, f"could not reach Adzuna: {e}")
+        else:
+            results["Adzuna"] = (False, "needs both App ID and App Key")
+    if "RAPIDAPI_KEY" in updates:
+        try:
+            results["JSearch"] = await _test_jsearch(updates["RAPIDAPI_KEY"])
+        except Exception as e:
+            results["JSearch"] = (False, f"could not reach RapidAPI: {e}")
+    # Don't keep keys the provider rejected outright (a valid-but-unsubscribed RapidAPI key is kept).
+    if "Adzuna" in results and "rejected" in results["Adzuna"][1]:
+        updates.pop("ADZUNA_APP_ID", None)
+        updates.pop("ADZUNA_APP_KEY", None)
+    if "JSearch" in results and "rejected" in results["JSearch"][1]:
+        updates.pop("RAPIDAPI_KEY", None)
+    if updates:
+        config.save_env(updates)
+        if "RAPIDAPI_KEY" in updates:
+            db.kv_set("jsearch_last_run", 0)  # let JSearch run on the next fetch
+    if any(ok for ok, _ in results.values()) and not fetcher.is_running():
+        _start_fetch_bg()
+    return {"results": {n: {"ok": ok, "message": m} for n, (ok, m) in results.items()}, "keys": get_keys()}
 
 
 class CompanyIn(BaseModel):

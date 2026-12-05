@@ -36,7 +36,10 @@ After that it refreshes every `REFRESH_HOURS` while the app is running.
 | Adzuna | Indian job market aggregator | Free key |
 | JSearch (RapidAPI) | Google Jobs results, which include LinkedIn, Naukri, Indeed and Glassdoor postings | Free key |
 
-To enable Adzuna or JSearch, copy `.env.example` to `.env` and add the keys (the start script creates `.env` for you).
+To enable Adzuna or JSearch, open the **Sources** tab and use the **API keys** section. Each card links to the free sign-up page and says where to find the key. Click **Save & test**: the key is checked against the provider, saved to your local `.env` only if it works, and a fetch starts straight away. You can also put the keys in `.env` by hand; see `.env.example`.
+
+- **Adzuna:** sign up at https://developer.adzuna.com/signup, then copy the *Application ID* and *Application Key* from *Dashboard → API Access Details*.
+- **JSearch:** sign up on RapidAPI, open https://rapidapi.com/letscrawl/api/jsearch, subscribe to the free *Basic* plan and copy your `X-RapidAPI-Key`.
 
 LinkedIn, Naukri and Indeed aren't scraped directly. They forbid it, block bots and can ban your account.
 JSearch and Adzuna surface most of those listings legally.

@@ -6,7 +6,8 @@ from dotenv import load_dotenv
 
 BACKEND_DIR = Path(__file__).resolve().parent.parent
 ROOT_DIR = BACKEND_DIR.parent
-load_dotenv(ROOT_DIR / ".env")
+ENV_FILE = ROOT_DIR / ".env"
+load_dotenv(ENV_FILE)
 
 DB_PATH = Path(os.getenv("DB_PATH", BACKEND_DIR / "data" / "jobs.db"))
 COMPANIES_FILE = BACKEND_DIR / "config" / "companies.json"
@@ -42,3 +43,27 @@ MAX_YEARS_EXPERIENCE = int(os.getenv("MAX_YEARS_EXPERIENCE", "2"))
 MAX_AGE_DAYS = int(os.getenv("MAX_AGE_DAYS", "45"))
 
 USER_AGENT = "JobHunter/1.0 (personal job tracker)"
+
+
+# Settings that can be changed from the dashboard (written back to .env).
+EDITABLE_KEYS = ("ADZUNA_APP_ID", "ADZUNA_APP_KEY", "RAPIDAPI_KEY")
+
+
+def save_env(updates: dict[str, str]) -> None:
+    """Write KEY=value pairs into .env (creating it from .env.example if needed) and apply them live."""
+    if ENV_FILE.exists():
+        lines = ENV_FILE.read_text(encoding="utf-8").splitlines()
+    elif (ROOT_DIR / ".env.example").exists():
+        lines = (ROOT_DIR / ".env.example").read_text(encoding="utf-8").splitlines()
+    else:
+        lines = []
+    pending = dict(updates)
+    for i, line in enumerate(lines):
+        key = line.split("=", 1)[0].strip()
+        if "=" in line and not line.lstrip().startswith("#") and key in pending:
+            lines[i] = f"{key}={pending.pop(key)}"
+    lines += [f"{k}={v}" for k, v in pending.items()]
+    ENV_FILE.write_text("\n".join(lines) + "\n", encoding="utf-8")
+    for k, v in updates.items():
+        os.environ[k] = v
+        globals()[k] = v

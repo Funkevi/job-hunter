@@ -345,6 +345,65 @@ function SkillsTab({ profile, setProfile }) {
     </div>`;
 }
 
+const KEY_SETUP = [
+  {
+    name: "Adzuna", what: "Thousands of Indian job listings (Naukri-style aggregator).",
+    fields: [["ADZUNA_APP_ID", "App ID"], ["ADZUNA_APP_KEY", "App Key"]],
+    steps: html`<a href="https://developer.adzuna.com/signup" target="_blank" rel="noreferrer">Sign up free at developer.adzuna.com</a>
+      → open <b>Dashboard → API Access Details</b> → copy the <b>Application ID</b> and <b>Application Key</b>.`,
+  },
+  {
+    name: "JSearch", what: "Google Jobs results — includes LinkedIn, Naukri, Indeed and Glassdoor postings. Free plan ≈ 200 requests/month, so it runs once a day.",
+    fields: [["RAPIDAPI_KEY", "RapidAPI key"]],
+    steps: html`<a href="https://rapidapi.com/letscrawl/api/jsearch" target="_blank" rel="noreferrer">Open JSearch on RapidAPI</a>
+      → sign up → <b>Subscribe to Test</b> and pick the free <b>Basic</b> plan → copy <b>X-RapidAPI-Key</b> from the code snippet.`,
+  },
+];
+
+function ApiKeys({ onSaved }) {
+  const [keys, setKeys] = useState({});
+  const [vals, setVals] = useState({});
+  const [results, setResults] = useState({});
+  const [busy, setBusy] = useState("");
+  useEffect(() => { api("/api/keys").then(setKeys); }, []);
+  const save = async (src) => {
+    const body = Object.fromEntries(src.fields.map(([k]) => [k, vals[k] || null]));
+    if (!Object.values(body).some(Boolean)) return;
+    setBusy(src.name);
+    try {
+      const r = await api("/api/keys", { method: "PUT", body });
+      setKeys(r.keys);
+      setResults({ ...results, ...r.results });
+      setVals(Object.fromEntries(Object.entries(vals).filter(([k]) => !(k in body))));
+      onSaved();
+    } catch (e) {
+      setResults({ ...results, [src.name]: { ok: false, message: e.message } });
+    } finally { setBusy(""); }
+  };
+  return html`
+    <h3>API keys (optional, free)</h3>
+    <p className="muted">These two sources add job-board listings from LinkedIn, Naukri, Indeed and others. Keys are saved only in your local <code>.env</code> file and tested as soon as you save.</p>
+    ${KEY_SETUP.map((src) => {
+      const set = src.fields.every(([k]) => keys[k]);
+      const res = results[src.name];
+      return html`
+        <div key=${src.name} className="card keybox">
+          <div className="card-top"><b>${src.name}</b>
+            ${set ? html`<span className="ok">✓ set up</span>` : html`<span className="muted">not set up</span>`}</div>
+          <div className="muted small">${src.what}</div>
+          <div className="small gap">${src.steps}</div>
+          <div className="row">
+            ${src.fields.map(([k, label]) => html`
+              <input key=${k} type="password" autoComplete="off" placeholder=${keys[k] ? `${label} (saved: ${keys[k]})` : label}
+                value=${vals[k] || ""} onChange=${(e) => setVals({ ...vals, [k]: e.target.value })} />`)}
+            <button className="btn primary" disabled=${busy === src.name} onClick=${() => save(src)}>
+              ${busy === src.name ? "Testing…" : "Save & test"}</button>
+          </div>
+          ${res && html`<div className=${res.ok ? "ok small" : "warn small"}>${src.name}: ${res.message}${res.ok ? " — fetching jobs now." : ""}</div>`}
+        </div>`;
+    })}`;
+}
+
 function SourcesTab({ reloadKey }) {
   const [data, setData] = useState(null);
   const [form, setForm] = useState({ ats: "greenhouse", slug: "", name: "" });
@@ -366,13 +425,14 @@ function SourcesTab({ reloadKey }) {
           ${data.sources.map((s) => html`
             <tr key=${s.name}>
               <td><b>${s.name}</b></td>
-              <td>${s.enabled ? html`<span className="ok">enabled</span>` : html`<span className="muted">needs ${s.needs_key} in .env</span>`}</td>
+              <td>${s.enabled ? html`<span className="ok">enabled</span>` : html`<span className="muted">not set up — add a key below</span>`}</td>
               <td>${s.last?.fetched ?? "—"}</td><td>${s.last?.new ?? 0}</td>
               <td title=${(s.last?.errors || []).join("\n")}>${s.last?.error_count ? html`<span className="warn">${s.last.error_count}</span>` : "0"}</td>
               <td>${s.last?.seconds != null ? s.last.seconds + "s" : "—"}</td>
             </tr>`)}
         </tbody>
       </table>
+      <${ApiKeys} onSaved=${load} />
       <h3>Company career pages</h3>
       <p className="muted">Add any company that hosts jobs on Greenhouse, Lever, Ashby or SmartRecruiters. The slug is in their careers URL, e.g. <code>${hints[form.ats]}</code>.</p>
       <div className="row">

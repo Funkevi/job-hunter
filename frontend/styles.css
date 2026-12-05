@@ -127,3 +127,4 @@ h3 .score { margin-left: 8px; height: 22px; font-size: 12px; }
   .filters { border-right: none; border-bottom: 1px solid var(--border); }
   .detail { position: fixed; inset: 0; z-index: 10; }
 }
+.keybox { margin: 10px 0; cursor: default; } .keybox input { min-width: 260px; }
